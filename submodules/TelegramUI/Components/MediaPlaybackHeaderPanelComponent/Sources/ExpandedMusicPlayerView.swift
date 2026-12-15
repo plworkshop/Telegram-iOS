@@ -249,7 +249,7 @@ final class ExpandedMusicPlayerView: UIView {
         }
         if itemChanged || themeChanged {
             self.backdrop.artwork.reset()
-            let tint = theme.overallDarkAppearance ? UIColor.black.withAlphaComponent(0.35) : UIColor.white.withAlphaComponent(0.64)
+            let tint = theme.overallDarkAppearance ? UIColor.black.withAlphaComponent(0.35) : theme.list.plainBackgroundColor.withAlphaComponent(0.49)
             self.backdrop.artwork.setSignal(playerAlbumArt(engine: self.engine, fileReference: self.file, albumArt: art, thumbnail: false, overlayColor: tint, drawPlaceholderWhenEmpty: false), dispatchOnDisplayLink: false)
             self.backdrop.setNeedsLayout()
         }
@@ -333,6 +333,7 @@ final class ExpandedMusicPlayerView: UIView {
 
     private func applyColors() {
         let color = self.theme.list.itemPrimaryTextColor
+        self.backdrop.updateArtworkFade(dark: self.theme.overallDarkAppearance)
         self.artwork.backgroundColor = color.withAlphaComponent(0.08)
         self.title.textColor = color
         self.artist.textColor = self.theme.list.itemSecondaryTextColor
@@ -342,7 +343,8 @@ final class ExpandedMusicPlayerView: UIView {
         self.nextButton.tintColor = color
         self.elapsedTime.textColor = self.theme.list.itemSecondaryTextColor
         self.totalTime.textColor = self.theme.list.itemSecondaryTextColor
-        self.scrubber.updateColors(backgroundColor: color.withAlphaComponent(0.18), foregroundColor: color)
+        let progressColor = self.theme.overallDarkAppearance ? color : self.theme.list.itemAccentColor
+        self.scrubber.updateColors(backgroundColor: color.withAlphaComponent(0.18), foregroundColor: progressColor)
     }
 
     private func configureMedia(item: SharedMediaPlaylistItem, sourceMessageId: EngineMessage.Id?) {
@@ -769,13 +771,17 @@ private final class MusicPlayerBackdropView: UIView {
         self.clipsToBounds = true
         self.artwork.contentMode = .scaleAspectFill
         self.artworkContainer.alpha = 0.0
-        self.artworkFade.colors = [UIColor.black.cgColor, UIColor.black.withAlphaComponent(0.82).cgColor, UIColor.black.withAlphaComponent(0.36).cgColor, UIColor.clear.cgColor]
-        self.artworkFade.locations = [0.0, 0.35, 0.70, 1.0]
         self.artworkContainer.layer.mask = self.artworkFade
         self.artworkContainer.addSubview(self.artwork)
         self.addSubview(self.artworkContainer)
 
-        self.light.colors = [UIColor.clear.cgColor, UIColor(red: 0.61, green: 0.59, blue: 1.0, alpha: 0.64).cgColor, UIColor(red: 0.83, green: 0.92, blue: 1.0, alpha: 0.84).cgColor, UIColor(red: 0.50, green: 0.77, blue: 1.0, alpha: 0.45).cgColor, UIColor.clear.cgColor]
+        self.light.colors = [
+            UIColor.clear.cgColor,
+            UIColor(red: 0.90, green: 0.91, blue: 1.0, alpha: 0.72).cgColor,
+            UIColor.white.withAlphaComponent(0.96).cgColor,
+            UIColor(red: 0.85, green: 0.96, blue: 1.0, alpha: 0.63).cgColor,
+            UIColor.clear.cgColor
+        ]
         self.light.locations = [0.04, 0.32, 0.51, 0.68, 0.96]
         self.light.startPoint = CGPoint(x: 0.0, y: 0.28)
         self.light.endPoint = CGPoint(x: 1.0, y: 0.64)
@@ -793,6 +799,19 @@ private final class MusicPlayerBackdropView: UIView {
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    func updateArtworkFade(dark: Bool) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if dark {
+            self.artworkFade.colors = [UIColor.black.cgColor, UIColor.black.withAlphaComponent(0.82).cgColor, UIColor.black.withAlphaComponent(0.36).cgColor, UIColor.clear.cgColor]
+            self.artworkFade.locations = [0.0, 0.35, 0.70, 1.0]
+        } else {
+            self.artworkFade.colors = [UIColor.black.cgColor, UIColor.black.withAlphaComponent(0.86).cgColor, UIColor.black.withAlphaComponent(0.30).cgColor, UIColor.clear.cgColor]
+            self.artworkFade.locations = [0.0, 0.20, 0.44, 0.86]
+        }
+        CATransaction.commit()
     }
 
     override func layoutSubviews() {
