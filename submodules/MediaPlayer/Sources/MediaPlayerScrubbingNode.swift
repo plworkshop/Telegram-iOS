@@ -315,6 +315,9 @@ public final class MediaPlayerScrubbingNode: ASDisplayNode {
     private var playbackStatusValue: MediaPlayerPlaybackStatus?
     private var scrubbingBeginTimestamp: Double?
     private var scrubbingTimestampValue: Double?
+    private var receivesTrackStatus = false
+    private var displayedProgress: CGFloat?
+    private var trackTransition: (from: CGFloat, start: CFTimeInterval)?
     
     public var playbackStatusUpdated: ((MediaPlayerPlaybackStatus?) -> Void)?
     public var playerStatusUpdated: ((MediaPlayerStatus?) -> Void)?
@@ -407,6 +410,25 @@ public final class MediaPlayerScrubbingNode: ASDisplayNode {
             } else {
                 self.statusValuePromise.set(.single(nil))
             }
+        }
+    }
+
+    public func setTrackStatus(_ status: MediaPlayerStatus?, trackChanged: Bool, animated: Bool) {
+        self.receivesTrackStatus = true
+        if trackChanged {
+            self.ignoreSeekId = nil
+            if let progress = self.displayedProgress, animated, self.isInHierarchyValue, !self.isScrubbing {
+                self.trackTransition = (progress, CACurrentMediaTime())
+            } else {
+                self.trackTransition = nil
+            }
+        } else if status?.seekId != self.statusValue?.seekId {
+            self.trackTransition = nil
+        }
+        if self.statusValue == status, trackChanged {
+            self.updateProgressAnimations()
+        } else {
+            self.statusValue = status
         }
     }
     
@@ -595,6 +617,7 @@ public final class MediaPlayerScrubbingNode: ASDisplayNode {
                     handleNodeContainer.highlighted = { [weak self] highlighted in
                         if let strongSelf = self, let highlightedHandleNode, let statusValue = strongSelf.statusValue, Double(0.0).isLess(than: statusValue.duration) {
                             if highlighted {
+                                strongSelf.trackTransition = nil
                                 strongSelf.displayLink?.isPaused = true
                                 
                                 var timestamp = statusValue.timestamp
@@ -827,6 +850,8 @@ public final class MediaPlayerScrubbingNode: ASDisplayNode {
             needsAnimation = false
         } else if let _ = self.scrubbingTimestampValue {
             needsAnimation = false
+        } else if self.trackTransition != nil {
+            needsAnimation = true
         } else if let statusValue = self.statusValue {
             switch statusValue.status {
             case .buffering:
@@ -843,7 +868,12 @@ public final class MediaPlayerScrubbingNode: ASDisplayNode {
         if needsAnimation {
             if self.displayLink == nil {
                 let displayLink = SharedDisplayLinkDriver.shared.add { [weak self] _ in
-                    self?.updateProgress()
+                    guard let self else { return }
+                    let wasTransitioning = self.trackTransition != nil
+                    self.updateProgress()
+                    if wasTransitioning, self.trackTransition == nil {
+                        self.updateProgressAnimations()
+                    }
                 }
                 self.displayLink = displayLink
             }
@@ -877,7 +907,7 @@ public final class MediaPlayerScrubbingNode: ASDisplayNode {
                 default:
                     break
             }
-            if case .buffering(true, _, _, _) = statusValue.status {
+            if !self.receivesTrackStatus, case .buffering(true, _, _, _) = statusValue.status {
                 timestampAndDuration = (nil, statusValue.duration)
                 //initialBuffering = true
             } else if Double(0.0).isLess(than: statusValue.duration) {
@@ -992,6 +1022,7 @@ public final class MediaPlayerScrubbingNode: ASDisplayNode {
                             progress = 0.0
                         }
                         progress = min(1.0, progress)
+                        self.displayedProgress = progress
                         node.foregroundNode.frame = CGRect(origin: backgroundFrame.origin, size: CGSize(width: floorToScreenPixels(progress * backgroundFrame.size.width), height: backgroundFrame.size.height))
                         
                         if let handleNodeContainer = node.handleNodeContainer {
@@ -1017,6 +1048,15 @@ public final class MediaPlayerScrubbingNode: ASDisplayNode {
                             progress = 0.0
                         }
                         progress = min(1.0, progress)
+                        if let transition = self.trackTransition {
+                            let fraction = min(1.0, (CACurrentMediaTime() - transition.start) / 0.28)
+                            let eased = CGFloat(fraction * fraction * (3.0 - 2.0 * fraction))
+                            progress = transition.from + (max(0.0, progress) - transition.from) * eased
+                            if fraction == 1.0 {
+                                self.trackTransition = nil
+                            }
+                        }
+                        self.displayedProgress = progress
                         
                         let foregroundFrame = CGRect(origin: backgroundFrame.origin, size: CGSize(width: floorToScreenPixels(progress * backgroundFrame.size.width), height: backgroundFrame.size.height))
                         if let _ = self.animateToValue {
@@ -1041,6 +1081,8 @@ public final class MediaPlayerScrubbingNode: ASDisplayNode {
                         node.handleNodeContainer?.alpha = 0.0
                     }
                 } else {
+                    self.displayedProgress = nil
+                    self.trackTransition = nil
                     node.foregroundNode.frame = CGRect(origin: backgroundFrame.origin, size: CGSize(width: 0.0, height: backgroundFrame.size.height))
                     node.handleNodeContainer?.alpha = 0.0
                 }

@@ -44,12 +44,14 @@ private class MediaHeaderItemNode: ASDisplayNode {
     
     func updateLayout(size: CGSize, leftInset: CGFloat, rightInset: CGFloat, theme: PresentationTheme, strings: PresentationStrings, dateTimeFormat: PresentationDateTimeFormat, nameDisplayOrder: PresentationPersonNameOrder, playbackItem: SharedMediaPlaylistItem?, transition: ContainedViewLayoutTransition) -> (NSAttributedString?, NSAttributedString?, Bool) {
         var rateButtonHidden = false
+        var titleTopPadding: CGFloat = 0.0
         var titleString: NSAttributedString?
         var subtitleString: NSAttributedString?
         if let playbackItem = playbackItem, let displayData = playbackItem.displayData {
             switch displayData {
                 case let .music(title, performer, _, long, _):
                     rateButtonHidden = !long
+                    titleTopPadding = 2.0
                     let titleText: String = title ?? strings.MediaPlayer_UnknownTrack
                     let subtitleText: String = performer ?? strings.MediaPlayer_UnknownArtist
                     
@@ -115,8 +117,8 @@ private class MediaHeaderItemNode: ASDisplayNode {
         
         let minimizedTitleOffset: CGFloat = subtitleString == nil ? 6.0 : 0.0
         
-        let minimizedTitleFrame = CGRect(origin: CGPoint(x: floor((size.width - titleLayout.size.width) / 2.0), y: 5.0 + minimizedTitleOffset), size: titleLayout.size)
-        let minimizedSubtitleFrame = CGRect(origin: CGPoint(x: floor((size.width - subtitleLayout.size.width) / 2.0), y: 21.0), size: subtitleLayout.size)
+        let minimizedTitleFrame = CGRect(origin: CGPoint(x: floor((size.width - titleLayout.size.width) / 2.0), y: 5.0 + titleTopPadding + minimizedTitleOffset), size: titleLayout.size)
+        let minimizedSubtitleFrame = CGRect(origin: CGPoint(x: floor((size.width - subtitleLayout.size.width) / 2.0), y: 21.0 + titleTopPadding * 0.5), size: subtitleLayout.size)
         
         transition.updateFrame(node: self.titleNode, frame: minimizedTitleFrame)
         transition.updateFrame(node: self.subtitleNode, frame: minimizedSubtitleFrame)
@@ -176,6 +178,11 @@ public final class MediaNavigationAccessoryHeaderNode: ASDisplayNode, ASScrollVi
     private var tapRecognizer: UITapGestureRecognizer?
     
     public var tapAction: (() -> Void)?
+    var tapAccessibilityHint: String? {
+        didSet {
+            self.accessibilityAreaNode.accessibilityHint = self.tapAccessibilityHint
+        }
+    }
     public var close: (() -> Void)?
     public var setRate: ((AudioPlaybackRate, MediaNavigationAccessoryPanel.ChangeType) -> Void)?
     public var togglePlayPause: (() -> Void)?
@@ -345,10 +352,14 @@ public final class MediaNavigationAccessoryHeaderNode: ASDisplayNode, ASScrollVi
                 } else {
                     paused = true
                 }
-                strongSelf.playPauseIconNode.enqueueState(paused ? .play : .pause, animated: true)
-                strongSelf.actionButton.accessibilityLabel = paused ? strongSelf.strings.VoiceOver_Media_PlaybackPlay : strongSelf.strings.VoiceOver_Media_PlaybackPause
+                strongSelf.setPlaybackIcon(isPlaying: !paused, animated: true)
             }
         }
+    }
+
+    func setPlaybackIcon(isPlaying: Bool, animated: Bool) {
+        self.playPauseIconNode.enqueueState(isPlaying ? .pause : .play, animated: animated)
+        self.actionButton.accessibilityLabel = isPlaying ? self.strings.VoiceOver_Media_PlaybackPause : self.strings.VoiceOver_Media_PlaybackPlay
     }
     
     override public func didLoad() {
@@ -633,6 +644,12 @@ private final class PlayPauseIconNode: ManagedAnimationNode {
     }
     
     func enqueueState(_ state: PlayPauseIconNodeState, animated: Bool) {
+        if !animated {
+            self.iconState = state
+            let frame = state == .pause ? 41 : 0
+            self.trackTo(item: ManagedAnimationItem(source: .local("anim_playpause"), frames: .range(startFrame: frame, endFrame: frame), duration: 0.01), immediately: true)
+            return
+        }
         guard self.iconState != state else {
             return
         }
@@ -644,22 +661,14 @@ private final class PlayPauseIconNode: ManagedAnimationNode {
             case .pause:
                 switch state {
                     case .play:
-                        if animated {
-                            self.trackTo(item: ManagedAnimationItem(source: .local("anim_playpause"), frames: .range(startFrame: 41, endFrame: 83), duration: self.duration))
-                        } else {
-                            self.trackTo(item: ManagedAnimationItem(source: .local("anim_playpause"), frames: .range(startFrame: 0, endFrame: 0), duration: 0.01))
-                        }
+                        self.trackTo(item: ManagedAnimationItem(source: .local("anim_playpause"), frames: .range(startFrame: 41, endFrame: 83), duration: self.duration))
                     case .pause:
                         break
                 }
             case .play:
                 switch state {
                     case .pause:
-                        if animated {
-                            self.trackTo(item: ManagedAnimationItem(source: .local("anim_playpause"), frames: .range(startFrame: 0, endFrame: 41), duration: self.duration))
-                        } else {
-                            self.trackTo(item: ManagedAnimationItem(source: .local("anim_playpause"), frames: .range(startFrame: 41, endFrame: 41), duration: 0.01))
-                        }
+                        self.trackTo(item: ManagedAnimationItem(source: .local("anim_playpause"), frames: .range(startFrame: 0, endFrame: 41), duration: self.duration))
                     case .play:
                         break
                 }

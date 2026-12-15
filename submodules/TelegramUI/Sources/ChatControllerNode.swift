@@ -309,6 +309,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     private var floatingTopicsPanelContainer: ChatControllerTitlePanelNodeContainer
     private var floatingTopicsPanel: (view: ComponentView<ChatSidePanelEnvironment>, component: ChatFloatingTopicsPanel)?
     private var headerPanelsView: ComponentView<Empty>?
+    private var isMusicPlayerExpanded = false
     private var footerPanelsView: ComponentView<Empty>?
     
     private var topBackgroundEdgeEffectNode: WallpaperEdgeEffectNode?
@@ -1816,9 +1817,17 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                 footerPanels.append(panel)
             }
         }
-        if !hideTopPanels, self.chatPresentationInterfaceState.search == nil, let mediaPlayback = self.controller?.globalControlPanelsContextState?.mediaPlayback {
+        let mediaPlayback = hideTopPanels || self.chatPresentationInterfaceState.search != nil ? nil : self.controller?.globalControlPanelsContextState?.mediaPlayback
+        let peerNamespace = self.chatLocation.peerId?.namespace
+        let availableHeaderHeight = layout.size.height - navigationBarHeight - layout.insets(options: [.input]).bottom
+        // Leave room for the other header rows, the composer and at least part of the history.
+        let canExpandMusicPlayer = mediaPlayback?.kind == .music && (peerNamespace == Namespaces.Peer.CloudUser || peerNamespace == Namespaces.Peer.CloudGroup || peerNamespace == Namespaces.Peer.CloudChannel) && availableHeaderHeight >= 480.0
+        if !canExpandMusicPlayer {
+            self.isMusicPlayerExpanded = false
+        }
+        if let mediaPlayback {
             if let playlistLocation = mediaPlayback.playlistLocation as? PeerMessagesPlaylistLocation, case let .custom(_, _, _, _, hidePanel) = playlistLocation, hidePanel {
-                
+                self.isMusicPlayerExpanded = false
             } else {
                 headerPanels.append(HeaderPanelContainerComponent.Panel(
                     key: "media",
@@ -1837,8 +1846,17 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                                 return
                             }
                             let _ = controller.presentVoiceMessageDiscardAlert(action: action)
-                        }
-                    )))
+                        },
+                        isMusicPlayerExpanded: self.isMusicPlayerExpanded,
+                        toggleMusicPlayer: canExpandMusicPlayer ? { [weak self] transition in
+                            guard let self else {
+                                return
+                            }
+                            self.isMusicPlayerExpanded.toggle()
+                            self.requestLayout(transition)
+                        } : nil
+                    )),
+                    glassBottomCornerRadius: canExpandMusicPlayer ? (self.isMusicPlayerExpanded ? 32.0 : 20.0) : nil)
                 )
             }
         }
@@ -6500,6 +6518,9 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     }
     
     func prepareSwitchToChatLocation(chatLocation: ChatLocation, historyNode: ChatHistoryListNodeImpl, animationDirection: ChatControllerAnimateInnerChatSwitchDirection?) {
+        if self.chatLocation != chatLocation {
+            self.isMusicPlayerExpanded = false
+        }
         self.chatLocation = chatLocation
         if historyNode === self.historyNode {
             historyNode.updateChatLocation(chatLocation: chatLocation)

@@ -1662,6 +1662,7 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
             if let playlistLocation = mediaPlayback.playlistLocation as? PeerMessagesPlaylistLocation, case let .custom(_, _, _, _, hidePanel) = playlistLocation, hidePanel {
                 
             } else {
+                let isMusicPlayerExpanded = self.controller?.isMusicPlayerExpanded ?? false
                 panels.append(HeaderPanelContainerComponent.Panel(
                     key: "media",
                     orderIndex: 1,
@@ -1672,9 +1673,18 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
                         data: mediaPlayback,
                         controller: { [weak self] in
                             return self?.controller
+                        },
+                        isMusicPlayerExpanded: isMusicPlayerExpanded,
+                        toggleMusicPlayer: { [weak self] transition in
+                            guard let controller = self?.controller else {
+                                return
+                            }
+                            controller.isMusicPlayerExpanded.toggle()
+                            controller.requestLayout(transition: transition)
                         }
-                    )))
-                )
+                    )),
+                    glassBottomCornerRadius: mediaPlayback.kind == .music ? (isMusicPlayerExpanded ? 32.0 : 20.0) : nil
+                ))
             }
         }
         if let liveLocation = self.controller?.globalControlPanelsContextState?.liveLocation {

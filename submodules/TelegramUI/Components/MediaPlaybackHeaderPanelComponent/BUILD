@@ -26,9 +26,11 @@ swift_library(
         "//submodules/TooltipUI",
         "//submodules/TelegramUI/Components/SliderContextItem",
         "//submodules/TelegramUI/Components/GlobalControlPanelsContext",
+        "//submodules/TelegramUI/Components/HeaderPanelContainerComponent",
         "//submodules/UndoUI",
         "//submodules/OverlayStatusController",
         "//submodules/PresentationDataUtils",
+        "//submodules/PhotoResources",
     ],
     visibility = [
         "//visibility:public",

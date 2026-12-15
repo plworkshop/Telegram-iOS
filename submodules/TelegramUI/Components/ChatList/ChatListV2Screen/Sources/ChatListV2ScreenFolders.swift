@@ -203,9 +203,18 @@ extension ChatListV2Screen {
                         data: mediaPlayback,
                         controller: { [weak self] in
                             return self
+                        },
+                        isMusicPlayerExpanded: self.isMusicPlayerExpanded,
+                        toggleMusicPlayer: { [weak self] transition in
+                            guard let self else {
+                                return
+                            }
+                            self.isMusicPlayerExpanded.toggle()
+                            self.headerContentUpdated(transition: transition)
                         }
-                    )))
-                )
+                    )),
+                    glassBottomCornerRadius: mediaPlayback.kind == .music ? (self.isMusicPlayerExpanded ? 32.0 : 20.0) : nil
+                ))
             }
         }
         if let liveLocation = self.globalControlPanelsContextState?.liveLocation {

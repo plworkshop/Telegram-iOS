@@ -14,11 +14,13 @@ public final class HeaderPanelContainerComponent: Component {
         public let key: AnyHashable
         public let orderIndex: Int
         public let component: AnyComponent<Empty>
-        
-        public init(key: AnyHashable, orderIndex: Int, component: AnyComponent<Empty>) {
+        public let glassBottomCornerRadius: CGFloat?
+
+        public init(key: AnyHashable, orderIndex: Int, component: AnyComponent<Empty>, glassBottomCornerRadius: CGFloat? = nil) {
             self.key = key
             self.orderIndex = orderIndex
             self.component = component
+            self.glassBottomCornerRadius = glassBottomCornerRadius
         }
         
         public static func ==(lhs: Panel, rhs: Panel) -> Bool {
@@ -28,7 +30,7 @@ public final class HeaderPanelContainerComponent: Component {
             if lhs.orderIndex != rhs.orderIndex {
                 return false
             }
-            if lhs.component != rhs.component {
+            if lhs.component != rhs.component || lhs.glassBottomCornerRadius != rhs.glassBottomCornerRadius {
                 return false
             }
             return true
@@ -95,7 +97,7 @@ public final class HeaderPanelContainerComponent: Component {
         public var tabs: UIView? {
             return self.tabsView?.view
         }
-        
+
         public func panel(forKey key: AnyHashable) -> UIView? {
             return self.panelViews[key]?.view.view
         }
@@ -257,7 +259,7 @@ public final class HeaderPanelContainerComponent: Component {
                 panelCount += 1
             }
             panelCount += component.panels.count
-            var cornerRadius: CGFloat = 0.0
+            let cornerRadius: CGFloat
             if panelCount == 1 && backgroundFrame.height <= 50.0 {
                 cornerRadius = backgroundFrame.height * 0.5
             } else {
@@ -265,7 +267,13 @@ public final class HeaderPanelContainerComponent: Component {
             }
             
             transition.setFrame(view: self.backgroundView, frame: backgroundFrame)
-            self.backgroundView.update(size: backgroundFrame.size, cornerRadius: cornerRadius, isDark: component.theme.overallDarkAppearance, tintColor: .init(kind: component.preferClearGlass ? .clear : .panel), isInteractive: true, transition: transition)
+            let tintColor = GlassBackgroundView.TintColor(kind: component.preferClearGlass ? .clear : .panel)
+            if let bottomCornerRadius = component.panels.last?.glassBottomCornerRadius {
+                let cornerRadii = GlassBackgroundView.CornerRadii(topLeft: cornerRadius, topRight: cornerRadius, bottomLeft: bottomCornerRadius, bottomRight: bottomCornerRadius)
+                self.backgroundView.update(size: backgroundFrame.size, cornerRadii: cornerRadii, isDark: component.theme.overallDarkAppearance, tintColor: tintColor, isInteractive: true, transition: transition)
+            } else {
+                self.backgroundView.update(size: backgroundFrame.size, cornerRadius: cornerRadius, isDark: component.theme.overallDarkAppearance, tintColor: tintColor, isInteractive: true, transition: transition)
+            }
             
             transition.setAlpha(view: self.backgroundContainer, alpha: (component.tabs != nil || !component.panels.isEmpty) ? 1.0 : 0.0)
             

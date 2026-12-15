@@ -324,6 +324,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
     let globalControlPanelsContext: GlobalControlPanelsContext
     private(set) var globalControlPanelsContextState: GlobalControlPanelsContext.State?
     private var globalControlPanelsContextStateDisposable: Disposable?
+    var isMusicPlayerExpanded = false
     
     public override func updateNavigationCustomData(_ data: Any?, progress: CGFloat, transition: ContainedViewLayoutTransition) {
         if self.isNodeLoaded {
@@ -656,6 +657,9 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
         |> deliverOnMainQueue).startStrict(next: { [weak self] state in
             guard let self else {
                 return
+            }
+            if state.mediaPlayback?.kind != .music || state.mediaPlayback?.account.id != self.globalControlPanelsContextState?.mediaPlayback?.account.id {
+                self.isMusicPlayerExpanded = false
             }
             self.globalControlPanelsContextState = state
             self.requestLayout(transition: .animated(duration: 0.4, curve: .spring))

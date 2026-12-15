@@ -84,6 +84,7 @@ public final class ChatListV2Screen: ViewControllerComponentContainer, ChatListC
     let globalControlPanelsContext: GlobalControlPanelsContext
     private(set) var globalControlPanelsContextState: GlobalControlPanelsContext.State?
     private var globalControlPanelsContextStateDisposable: Disposable?
+    var isMusicPlayerExpanded = false
 
     // Stories (`ChatListV2ScreenStories.swift`).
     var storyPostingAvailability: StoriesConfiguration.PostingAvailability = .disabled
@@ -223,6 +224,9 @@ public final class ChatListV2Screen: ViewControllerComponentContainer, ChatListC
         |> deliverOnMainQueue).startStrict(next: { [weak self] state in
             guard let self else {
                 return
+            }
+            if state.mediaPlayback?.kind != .music || state.mediaPlayback?.account.id != self.globalControlPanelsContextState?.mediaPlayback?.account.id {
+                self.isMusicPlayerExpanded = false
             }
             self.globalControlPanelsContextState = state
             self.headerContentUpdated(transition: .animated(duration: 0.4, curve: .spring))

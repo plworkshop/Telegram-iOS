@@ -7,6 +7,7 @@ import ComponentDisplayAdapters
 import AccountContext
 import TelegramCore
 import GlobalControlPanelsContext
+import HeaderPanelContainerComponent
 import SwiftSignalKit
 import UniversalMediaPlayer
 import UndoUI
@@ -21,6 +22,8 @@ public final class MediaPlaybackHeaderPanelComponent: Component {
     public let data: GlobalControlPanelsContext.MediaPlayback
     public let controller: () -> ViewController?
     public let shouldPerformAction: ((@escaping () -> Void) -> Void)?
+    private let isMusicPlayerExpanded: Bool
+    private let toggleMusicPlayer: ((ContainedViewLayoutTransition) -> Void)?
     
     public init(
         context: AccountContext,
@@ -28,7 +31,9 @@ public final class MediaPlaybackHeaderPanelComponent: Component {
         strings: PresentationStrings,
         data: GlobalControlPanelsContext.MediaPlayback,
         controller: @escaping () -> ViewController?,
-        shouldPerformAction: ((@escaping () -> Void) -> Void)? = nil
+        shouldPerformAction: ((@escaping () -> Void) -> Void)? = nil,
+        isMusicPlayerExpanded: Bool = false,
+        toggleMusicPlayer: ((ContainedViewLayoutTransition) -> Void)? = nil
     ) {
         self.context = context
         self.theme = theme
@@ -36,6 +41,8 @@ public final class MediaPlaybackHeaderPanelComponent: Component {
         self.data = data
         self.controller = controller
         self.shouldPerformAction = shouldPerformAction
+        self.isMusicPlayerExpanded = isMusicPlayerExpanded
+        self.toggleMusicPlayer = toggleMusicPlayer
     }
     
     public static func ==(lhs: MediaPlaybackHeaderPanelComponent, rhs: MediaPlaybackHeaderPanelComponent) -> Bool {
@@ -51,19 +58,27 @@ public final class MediaPlaybackHeaderPanelComponent: Component {
         if lhs.data != rhs.data {
             return false
         }
+        if lhs.isMusicPlayerExpanded != rhs.isMusicPlayerExpanded || (lhs.toggleMusicPlayer == nil) != (rhs.toggleMusicPlayer == nil) {
+            return false
+        }
         return true
     }
     
     public final class View: UIView {
         private var panel: MediaNavigationAccessoryPanel?
+        private var expandedPlayer: ExpandedMusicPlayerView?
+        private var collapseButton: UIButton?
+        private let outsideTap = MusicPlayerOutsideTapGesture()
         
         private var component: MediaPlaybackHeaderPanelComponent?
         private weak var state: EmptyComponentState?
         
         private var playlistPreloadDisposable: Disposable?
-        
+
         public override init(frame: CGRect) {
             super.init(frame: frame)
+            self.clipsToBounds = true
+            self.outsideTap.dismiss = { [weak self] in self?.collapseMusicPlayer() }
         }
         
         required public init?(coder: NSCoder) {
@@ -72,6 +87,37 @@ public final class MediaPlaybackHeaderPanelComponent: Component {
         
         deinit {
             self.playlistPreloadDisposable?.dispose()
+            self.outsideTap.view?.removeGestureRecognizer(self.outsideTap)
+        }
+
+        public override func didMoveToWindow() {
+            super.didMoveToWindow()
+            self.updateOutsideTap()
+        }
+
+        private func updateOutsideTap() {
+            guard self.window != nil, let component = self.component, component.data.kind == .music,
+                  component.isMusicPlayerExpanded, component.toggleMusicPlayer != nil,
+                  let controllerView = component.controller()?.viewIfLoaded else {
+                self.outsideTap.view?.removeGestureRecognizer(self.outsideTap)
+                return
+            }
+            var header = self.superview
+            while let view = header, !(view is HeaderPanelContainerComponent.View) {
+                header = view.superview
+            }
+            self.outsideTap.headerView = header ?? self
+            if self.outsideTap.view !== controllerView {
+                controllerView.addGestureRecognizer(self.outsideTap)
+            }
+        }
+
+        private func musicPlayerTransition(component: MediaPlaybackHeaderPanelComponent) -> ContainedViewLayoutTransition {
+            if UIAccessibility.isReduceMotionEnabled || component.context.sharedContext.currentPresentationData.with({ $0.reduceMotion }) {
+                return .immediate
+            }
+            // Match the sheet motion in OverlayAudioPlayerControllerNode.
+            return .animated(duration: 0.3, curve: .spring)
         }
 
         private func performAction(_ action: @escaping () -> Void) {
@@ -84,12 +130,19 @@ public final class MediaPlaybackHeaderPanelComponent: Component {
                 action()
             }
         }
+
+        @objc private func collapseMusicPlayer() {
+            if let component = self.component, component.data.kind == .music, component.isMusicPlayerExpanded {
+                component.toggleMusicPlayer?(self.musicPlayerTransition(component: component))
+            }
+        }
         
         func update(component: MediaPlaybackHeaderPanelComponent, availableSize: CGSize, state: EmptyComponentState, environment: Environment<Empty>, transition: ComponentTransition) -> CGSize {
             let themeUpdated = self.component?.theme !== component.theme
             
             self.component = component
             self.state = state
+            self.updateOutsideTap()
             
             let panel: MediaNavigationAccessoryPanel
             if let current = self.panel {
@@ -258,7 +311,14 @@ public final class MediaPlaybackHeaderPanelComponent: Component {
                 }
                 panel.tapAction = { [weak self] in
                     self?.performAction({ [weak self] in
-                        guard let self, let component = self.component, let controller = component.controller(), let navigationController = controller.navigationController as? NavigationController else {
+                        guard let self, let component = self.component else {
+                            return
+                        }
+                        if component.data.kind == .music, let toggleMusicPlayer = component.toggleMusicPlayer {
+                            toggleMusicPlayer(self.musicPlayerTransition(component: component))
+                            return
+                        }
+                        guard let controller = component.controller(), let navigationController = controller.navigationController as? NavigationController else {
                             return
                         }
 
@@ -381,6 +441,33 @@ public final class MediaPlaybackHeaderPanelComponent: Component {
             let panelFrame = CGRect(origin: CGPoint(), size: size)
             transition.setFrame(view: panel.view, frame: panelFrame)
             panel.updateLayout(size: panelFrame.size, leftInset: 0.0, rightInset: 0.0, transition: transition.containedViewLayoutTransition)
+
+            let canExpand = component.data.kind == .music && component.toggleMusicPlayer != nil
+            let isExpanded = canExpand && component.isMusicPlayerExpanded
+            panel.containerNode.headerNode.tapAccessibilityHint = canExpand ? (isExpanded ? component.strings.VoiceOver_Common_Collapse : component.strings.VoiceOver_Common_Expand) : nil
+            if isExpanded, self.collapseButton == nil {
+                let button = UIButton(type: .system)
+                button.setImage(UIImage(systemName: "minus", withConfiguration: UIImage.SymbolConfiguration(pointSize: 28.0, weight: .bold)), for: .normal)
+                button.addTarget(self, action: #selector(self.collapseMusicPlayer), for: .touchUpInside)
+                let swipe = UISwipeGestureRecognizer(target: self, action: #selector(self.collapseMusicPlayer))
+                swipe.direction = .up
+                button.addGestureRecognizer(swipe)
+                button.alpha = 0.0
+                self.collapseButton = button
+                self.addSubview(button)
+            }
+            if let collapseButton = self.collapseButton {
+                collapseButton.frame = panelFrame
+                collapseButton.tintColor = component.theme.list.itemSecondaryTextColor
+                collapseButton.accessibilityLabel = component.strings.VoiceOver_Common_Collapse
+                collapseButton.isUserInteractionEnabled = isExpanded
+                collapseButton.accessibilityElementsHidden = !isExpanded
+                panel.view.isUserInteractionEnabled = !isExpanded
+                panel.view.accessibilityElementsHidden = isExpanded
+                let fadeTransition: ComponentTransition = transition.animation.isImmediate ? .immediate : .easeInOut(duration: 0.2)
+                fadeTransition.setAlpha(view: collapseButton, alpha: isExpanded ? 1.0 : 0.0)
+                fadeTransition.setAlpha(view: panel.view, alpha: isExpanded ? 0.0 : 1.0)
+            }
             
             switch component.data.playbackOrder {
             case .regular:
@@ -408,6 +495,44 @@ public final class MediaPlaybackHeaderPanelComponent: Component {
                 ))
             }
             
+            if isExpanded {
+                let expandedPlayer: ExpandedMusicPlayerView
+                let isNew = self.expandedPlayer?.account !== component.data.account
+                if let current = self.expandedPlayer, !isNew {
+                    expandedPlayer = current
+                } else {
+                    self.expandedPlayer?.removeFromSuperview()
+                    expandedPlayer = ExpandedMusicPlayerView(context: component.context, account: component.data.account, theme: component.theme)
+                    self.expandedPlayer = expandedPlayer
+                    self.insertSubview(expandedPlayer, belowSubview: panel.view)
+                }
+                expandedPlayer.controller = panel.getController
+                let expandedSize = expandedPlayer.update(width: size.width, bannerHeight: size.height, item: component.data.item, sourceMessageId: (component.data.playlistLocation as? InstantPagePlaylistLocation)?.messageId, theme: component.theme, strings: component.strings)
+                expandedPlayer.bounds = CGRect(origin: CGPoint(), size: expandedSize)
+                expandedPlayer.center = CGPoint(x: expandedSize.width * 0.5, y: size.height + expandedSize.height * 0.5)
+                if isNew || !expandedPlayer.isUserInteractionEnabled {
+                    if isNew {
+                        expandedPlayer.setContentsVisible(false, animated: false)
+                    }
+                    expandedPlayer.setContentsVisible(true, animated: !transition.animation.isImmediate)
+                }
+                expandedPlayer.isUserInteractionEnabled = true
+                expandedPlayer.accessibilityElementsHidden = false
+                return CGSize(width: size.width, height: size.height + expandedSize.height)
+            } else if let expandedPlayer = self.expandedPlayer, expandedPlayer.isUserInteractionEnabled {
+                if canExpand {
+                    panel.containerNode.headerNode.setPlaybackIcon(isPlaying: expandedPlayer.isPlaying, animated: false)
+                }
+                expandedPlayer.isUserInteractionEnabled = false
+                expandedPlayer.accessibilityElementsHidden = true
+                expandedPlayer.setContentsVisible(false, animated: !transition.animation.isImmediate, completion: { [weak self, weak expandedPlayer] completed in
+                    guard completed, let self, let expandedPlayer, self.expandedPlayer === expandedPlayer, !expandedPlayer.isUserInteractionEnabled else {
+                        return
+                    }
+                    expandedPlayer.removeFromSuperview()
+                    self.expandedPlayer = nil
+                })
+            }
             return size
         }
     }
